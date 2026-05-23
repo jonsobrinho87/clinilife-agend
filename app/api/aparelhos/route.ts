@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+
+export async function GET(request: NextRequest) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const { data: usuario } = await supabase.from('usuarios').select('clinica_id').eq('id', user.id).single()
+  if (!usuario) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const u = usuario as any
+
+  const { searchParams } = request.nextUrl
+  const salaId = searchParams.get('sala_id')
+
+  let query = (supabase as any).from('aparelhos').select('*').eq('clinica_id', u.clinica_id).order('nome')
+  if (salaId) query = query.eq('sala_id', salaId)
+
+  const { data, error } = await query
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json(data)
+}
+
+export async function PATCH(request: NextRequest) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const { data: usuario } = await supabase.from('usuarios').select('clinica_id, perfil').eq('id', user.id).single()
+  if (!usuario) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const u = usuario as any
+  if (u.perfil === 'paciente') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+  const { id, ...updates } = await request.json()
+  const { data, error } = await (supabase as any)
+    .from('aparelhos').update(updates).eq('id', id).eq('clinica_id', u.clinica_id).select().single()
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json(data)
+}
